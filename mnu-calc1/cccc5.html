@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MNU calc - حساب المعدل التراكمي</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        glass: 'rgba(255, 255, 255, 0.1)',
+                        glassDark: 'rgba(15, 23, 42, 0.6)'
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&family=Tajawal:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
+    <style>
+        body {
+            font-family: 'Tajawal', 'Poppins', sans-serif;
+            transition: background-color 0.3s, color 0.3s;
+            overflow-x: hidden;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.75);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+        }
+        .dark .glass-panel {
+            background: rgba(15, 23, 42, 0.65);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        #particle-container {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: -1; pointer-events: none;
+        }
+        .particle {
+            position: absolute;
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.15), rgba(168, 85, 247, 0.15));
+            border-radius: 50%;
+            animation: float 20s infinite linear;
+        }
+        @keyframes float {
+            0% { transform: translateY(100vh) scale(0); opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { transform: translateY(-10vh) scale(1); opacity: 0; }
+        }
+        .circle-bg { fill: none; stroke: rgba(0,0,0,0.05); }
+        .dark .circle-bg { stroke: rgba(255,255,255,0.05); }
+        .circle-progress {
+            fill: none;
+            stroke-dasharray: 283;
+            stroke-dashoffset: 283;
+            transition: stroke-dashoffset 0.8s ease-in-out, stroke 0.5s;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+        @keyframes logoScale {
+            0% { transform: scale(0.8); opacity: 0; filter: blur(10px); }
+            50% { transform: scale(1.05); opacity: 1; filter: blur(0px); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-logo {
+            animation: logoScale 1.2s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+        @media print {
+            .no-print { display: none !important; }
+            body { background: white !important; color: black !important; }
+            .glass-panel { background: white !important; border: 1px solid #ccc !important; box-shadow: none !important; }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 min-h-screen pb-12 overflow-hidden">
+    
+    <div id="splashScreen" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 transition-all duration-700 ease-in-out">
+        <div class="text-center animate-logo">
+            <div class="inline-flex bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 text-white p-6 rounded-3xl shadow-2xl mb-4 transform rotate-12">
+                <i class="fas fa-graduation-cap text-5xl"></i>
+            </div>
+            <h1 class="text-4xl font-extrabold bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 bg-clip-text text-transparent tracking-wider mb-2">MNU calc</h1>
+            <p class="text-sm font-medium text-slate-400 dark:text-slate-500 tracking-widest uppercase">Smart Academic Dashboard</p>
+            <div class="w-32 h-1 bg-slate-200 dark:bg-slate-800 mx-auto mt-6 rounded-full overflow-hidden p-[1px]">
+                <div class="h-full bg-gradient-to-r from-indigo-500 to-pink-500 rounded-full w-full transform -translate-x-full animate-[shimmer_1.5s_infinite_linear]"></div>
+            </div>
+        </div>
+    </div>
+    <style> @keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } } </style>
+
+    <div id="authScreen" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-slate-50/80 dark:bg-slate-950/80 backdrop-blur-md px-4">
+        <div class="glass-panel w-full max-w-md p-8 rounded-3xl shadow-2xl space-y-6 relative overflow-hidden">
+            <div class="text-center">
+                <h2 id="authTitle" class="text-2xl font-bold bg-gradient-to-r from-indigo-500 to-purple-600 bg-clip-text text-transparent">تسجيل الدخول</h2>
+                <p id="authSubtitle" class="text-xs text-slate-400 mt-1">اختر طريقة تفعيل حسابك المفضلة</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 p-1 bg-slate-200/50 dark:bg-slate-900/50 rounded-xl text-xs font-semibold no-print">
+                <button id="tabEmail" class="py-2 rounded-lg bg-white dark:bg-slate-800 shadow-sm text-indigo-500">البريد الإلكتروني</button>
+                <button id="tabPhone" class="py-2 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">رقم الهاتف</button>
+            </div>
+
+            <form id="emailForm" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold mb-1.5">البريد الإلكتروني</label>
+                    <input type="email" id="authEmail" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/50 dark:bg-slate-900/50 focus:ring-2 focus:ring-indigo-500 focus:outline-none transition-all" placeholder="name@mnu.edu.eg">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold mb-1.5">كلمة المرور</label>
+                    <input type="password" id="authPassword" minlength="6" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/50 dark:bg-slate-900/50 focus:ring-2 focus:ring-indigo-500 focus:outline-none transition-all" placeholder="••••••••">
+                </div>
+                <button type="submit" id="authSubmitBtn" class="w-full bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-medium py-2.5 rounded-xl shadow-md transform active:scale-95 transition-all">دخول</button>
+                <div class="text-center text-xs mt-2">
+                    <button type="button" id="toggleAuthMode" class="text-indigo-500 hover:underline font-semibold">ليس لديك حساب؟ إنشاء حساب جديد</button>
+                </div>
+            </form>
+
+            <form id="phoneForm" class="space-y-4 hidden">
+                <div id="phoneInputContainer">
+                    <label class="block text-xs font-semibold mb-1.5">رقم الهاتف (مع رمز الدولة)</label>
+                    <input type="tel" id="authPhone" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/50 dark:bg-slate-900/50 focus:ring-2 focus:ring-indigo-500 focus:outline-none transition-all" placeholder="+201000000000" dir="ltr">
+                </div>
+                <div id="verificationCodeContainer" class="hidden">
+                    <label class="block text-xs font-semibold mb-1.5">رمز التحقق (OTP)</label>
+                    <input type="text" id="verificationCode" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/50 dark:bg-slate-900/50 focus:ring-2 focus:ring-indigo-500 focus:outline-none transition-all" placeholder="123456">
+                </div>
+                <div id="recaptcha-container" class="mt-2 flex justify-center"></div>
+                <button type="submit" id="phoneSubmitBtn" class="w-full bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-medium py-2.5 rounded-xl shadow-md transform active:scale-95 transition-all">إرسال رمز التحقق</button>
+            </form>
+
+            <div class="relative flex py-2 items-center">
+                <div class="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
+                <span class="flex-shrink mx-4 text-slate-400 text-xs">أو تابع عبر</span>
+                <div class="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
+            </div>
+
+            <button id="googleAuthBtn" class="w-full bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold py-2.5 rounded-xl border border-slate-300 dark:border-slate-800 shadow-sm flex items-center justify-center gap-2 transform active:scale-95 transition-all hover:bg-slate-50 dark:hover:bg-slate-800">
+                <svg class="w-5 h-5" viewBox="0 0 24 24">
+                    <path fill="#EA4335" d="M12 5.04c1.66 0 3.2.57 4.38 1.69l3.27-3.27C17.68 1.54 15.04 1 12 1 7.35 1 3.37 3.67 1.39 7.56l3.89 3.02c.92-2.76 3.5-4.54 6.72-4.54z"/>
+                    <path fill="#4285F4" d="M23.49 12.27c0-.81-.07-1.59-.2-2.36H12v4.51h6.46c-.29 1.48-1.14 2.73-2.4 3.58l3.73 2.89c2.18-2.01 3.7-4.99 3.7-8.62z"/>
+                    <path fill="#FBBC05" d="M5.28 14.44c-.23-.69-.37-1.42-.37-2.19s.14-1.5.37-2.19L1.39 7.56C.5 9.34 0 11.31 0 13.41s.5 4.07 1.39 5.85l3.89-3.02z"/>
+                    <path fill="#34A853" d="M12 23c3.24 0 5.97-1.07 7.96-2.91l-3.73-2.89c-1.03.69-2.35 1.11-4.23 1.11-3.22 0-5.8-1.78-6.72-4.54L1.39 16.8C3.37 20.69 7.35 23 12 23z"/>
+                </svg>
+                سجل الدخول باستخدام Google
+            </button>
+        </div>
+    </div>
+
+    <div id="particle-container"></div>
+
+    <header class="no-print sticky top-0 z-30 w-full glass-panel border-b transition-all duration-300 mb-6 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3 space-x-reverse">
+                <div class="bg-gradient-to-tr from-indigo-500 to-purple-600 text-white p-2.5 rounded-xl shadow-md">
+                    <i class="fas fa-graduation-cap text-xl"></i>
+                </div>
+                <span class="text-xl font-bold bg-gradient-to-r from-indigo-500 to-purple-600 bg-clip-text text-transparent">MNU calc</span>
+            </div>
+            
+            <div class="flex items-center space-x-4 space-x-reverse text-left">
+                <button id="langToggle" class="p-2 rounded-lg hover:bg-slate-200/50 dark:hover:bg-slate-800/50 text-sm font-semibold transition-colors flex items-center gap-1">
+                    <i class="fas fa-globe"></i> <span id="langText">English</span>
+                </button>
+                <button id="themeToggle" class="p-2 rounded-lg hover:bg-slate-200/50 dark:hover:bg-slate-800/50 transition-colors">
+                    <i class="fas fa-sun hidden dark:block text-amber-400"></i>
+                    <i class="fas fa-moon block dark:hidden text-indigo-600"></i>
+                </button>
+                <div id="userInfo" class="hidden flex items-center gap-2 border-r border-slate-200 dark:border-slate-800 pr-4">
+                    <span id="userEmailBadge" class="text-xs bg-slate-200 dark:bg-slate-800 px-2.5 py-1 rounded-lg max-w-[120px] truncate font-medium"></span>
+                    <button id="logoutBtn" class="text-red-500 hover:text-red-600 text-sm p-1" title="تسجيل الخروج"><i class="fas fa-sign-out-alt"></i></button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main id="appMainContent" class="opacity-0 transition-opacity duration-500 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        
+        <div id="academicWarning" class="hidden transform scale-95 opacity-0 transition-all duration-500 bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 p-4 rounded-2xl flex items-center gap-4 shadow-sm animate-pulse">
+            <div class="p-3 bg-red-500 text-white rounded-xl"><i class="fas fa-exclamation-triangle text-xl"></i></div>
+            <div>
+                <h4 class="font-bold text-lg data-i18n" data-en="Academic Warning!" data-ar="إنذار أكاديمي!">إنذار أكاديمي!</h4>
+                <p class="text-sm data-i18n" data-en="Warning! You are currently on academic probation because your overall score is below 60%" data-ar="انتبه! أنت الآن مراقب لأن معدلك أقل من 60%"></p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="glass-panel rounded-3xl p-6 flex flex-col items-center justify-center text-center shadow-xl relative overflow-hidden group">
+                <h3 class="text-sm font-medium text-slate-400 mb-4 data-i18n" data-en="Overall Standing" data-ar="الوضع الأكاديمي العام">الوضع الأكاديمي العام</h3>
+                <div class="relative w-44 h-44 flex items-center justify-center">
+                    <svg class="w-full h-full transform -rotate-1"><circle class="circle-bg" cx="88" cy="88" r="75" stroke-width="12"/><circle id="gpaProgressCircle" class="circle-progress stroke-indigo-500" cx="88" cy="88" r="75" stroke-width="12" stroke-linecap="round"/></svg>
+                    <div class="absolute flex flex-col items-center justify-center"><span id="gpaVal" class="text-4xl font-extrabold">0.00</span><span id="gpaMax" class="text-xs text-slate-400 mt-0.5">/ 4.00</span></div>
+                </div>
+                <div class="mt-6 w-full grid grid-cols-2 gap-4 border-t border-slate-200/50 dark:border-slate-800/50 pt-4">
+                    <div><p class="text-xs text-slate-400 data-i18n" data-en="Percentage" data-ar="النسبة المئوية">النسبة المئوية</p><p id="totalPercent" class="text-lg font-bold">0%</p></div>
+                    <div><p class="text-xs text-slate-400 data-i18n" data-en="Final Grade" data-ar="التقدير العام">التقدير العام</p><p id="totalGrade" class="text-lg font-bold">-</p></div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-2 glass-panel rounded-3xl p-6 shadow-xl flex flex-col justify-between">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="text-lg font-bold data-i18n" data-en="Academic Profile Overview" data-ar="نظرة عامة على الملف الأكاديمي">نظرة عامة على الملف الأكاديمي</h3>
+                    <span id="levelBadge" class="px-4 py-1.5 rounded-full text-xs font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">المستوى 1</span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+                    <div class="p-4 rounded-2xl bg-slate-100/50 dark:bg-slate-900/40 border border-slate-200/30 dark:border-slate-800/30"><span class="text-xs text-slate-400 block mb-1 data-i18n" data-en="Registered Hours" data-ar="الساعات المسجلة">الساعات المسجلة</span><span id="regHours" class="text-xl font-bold">0</span></div>
+                    <div class="p-4 rounded-2xl bg-slate-100/50 dark:bg-slate-900/40 border border-slate-200/30 dark:border-slate-800/30"><span class="text-xs text-slate-400 block mb-1 data-i18n" data-en="Earned Hours" data-ar="الساعات المكتسبة">الساعات المكتسبة</span><span id="earnedHours" class="text-xl font-bold">0</span></div>
+                    <div class="p-4 rounded-2xl bg-slate-100/50 dark:bg-slate-900/40 border border-slate-200/30 dark:border-slate-800/30"><span class="text-xs text-slate-400 block mb-1 data-i18n" data-en="Obtained Marks" data-ar="الدرجات الحاصل عليها">الدرجات الحاصل عليها</span><span id="obtMarks" class="text-xl font-bold">0</span></div>
+                    <div class="p-4 rounded-2xl bg-slate-100/50 dark:bg-slate-900/40 border border-slate-200/30 dark:border-slate-800/30"><span class="text-xs text-slate-400 block mb-1 data-i18n" data-en="Total Max Marks" data-ar="إجمالي الدرجات العظمى">إجمالي الدرجات العظمى</span><span id="maxMarks" class="text-xl font-bold">0</span></div>
+                </div>
+                <div class="border-t border-slate-200/50 dark:border-slate-800/50 pt-4">
+                    <div class="flex justify-between text-xs font-semibold mb-2"><span class="data-i18n" data-en="Graduation Road Progress" data-ar="التقدم نحو التخرج">التقدم نحو التخرج</span><span><span id="gradProgressText">0</span> / 136 <span class="data-i18n" data-en="Hrs" data-ar="ساعة">ساعة</span></span></div>
+                    <div class="w-full bg-slate-200 dark:bg-slate-800 h-3 rounded-full overflow-hidden p-[2px]"><div id="gradProgressBar" class="h-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 rounded-full w-0 transition-all duration-1000 ease-out"></div></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+            <div class="glass-panel rounded-3xl p-6 shadow-xl no-print">
+                <div class="flex items-center gap-2 mb-4 text-indigo-500"><i class="fas fa-plus-circle text-lg"></i><h3 class="text-lg font-bold data-i18n" data-en="Add / Update Course" data-ar="إضافة / تعديل مساق">إضافة / تعديل مساق</h3></div>
+                <form id="courseForm" class="space-y-4">
+                    <input type="hidden" id="courseIndex" value="">
+                    <div>
+                        <label class="block text-xs font-semibold uppercase mb-1.5 data-i18n" data-en="Course Name (Optional)" data-ar="اسم المساق (اختياري)">اسم المساق (اختياري)</label>
+                        <input type="text" id="courseName" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/50 dark:bg-slate-900/50 focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="مثال: رياضيات 1">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-semibold uppercase mb-1.5 data-i18n" data-en="Credit Hours" data-ar="الساعات المعتمدة">الساعات المعتمدة</label>
+                            <input type="number" id="creditHours" required min="1" max="10" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/50 dark:bg-slate-900/50 focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="3">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold uppercase mb-1.5"><span class="data-i18n" data-en="Obtained Score" data-ar="الدرجة الحاصل عليها">الدرجة الحاصل عليها</span> <span id="scoreMaxLabel" class="text-indigo-500 font-bold">(من 300)</span></label>
+                            <input type="number" id="courseScore" required min="0" max="300" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/50 dark:bg-slate-900/50 focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="255">
+                        </div>
+                    </div>
+                    <div class="pt-2 flex gap-2">
+                        <button type="submit" id="submitBtn" class="flex-1 bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-medium py-2.5 rounded-xl transition-all shadow-md flex items-center justify-center gap-2"><i class="fas fa-plus text-sm"></i> <span class="data-i18n" data-en="Save Course" data-ar="حفظ المساق">حفظ المساق</span></button>
+                        <button type="button" id="cancelEditBtn" class="hidden bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium px-4 py-2.5 rounded-xl data-i18n" data-en="Cancel" data-ar="إلغاء">إلغاء</button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="lg:col-span-2 glass-panel rounded-3xl p-6 shadow-xl flex flex-col justify-between min-h-[340px]">
+                <div class="flex justify-between items-center mb-4">
+                    <div class="flex items-center gap-2 text-purple-500"><i class="fas fa-chart-pie text-lg"></i><h3 class="text-lg font-bold data-i18n" data-en="Performance Insights" data-ar="تحليلات الأداء">تحليلات الأداء</h3></div>
+                    <div class="flex gap-2 no-print">
+                        <button onclick="window.print()" class="p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-medium flex items-center gap-1.5"><i class="fas fa-print"></i> <span class="data-i18n" data-en="Print" data-ar="طباعة">طباعة</span></button>
+                        <button id="exportPdfBtn" class="p-2 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium flex items-center gap-1.5 shadow-md"><i class="fas fa-file-pdf"></i> <span class="data-i18n" data-en="Export PDF" data-ar="تصدير PDF">تصدير PDF</span></button>
+                    </div>
+                </div>
+                <div class="w-full flex-1 max-h-[250px] relative flex justify-center items-center"><canvas id="performanceChart"></canvas></div>
+            </div>
+        </div>
+
+        <div id="pdfContainer" class="glass-panel rounded-3xl overflow-hidden shadow-xl">
+            <div class="px-6 py-4 border-b border-slate-200/50 dark:border-slate-800/50 bg-slate-50/50 dark:bg-slate-900/50 flex items-center justify-between">
+                <div class="flex items-center gap-2"><i class="fas fa-list text-indigo-500"></i><h3 class="font-bold text-lg data-i18n" data-en="Registered Courses Log" data-ar="سجل المواد المسجلة">سجل المواد المسجلة</h3></div>
+                <span id="tableCountBadge" class="text-xs px-2.5 py-1 bg-slate-200 dark:bg-slate-800 rounded-full font-semibold">0 مواد</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-right border-collapse">
+                    <thead>
+                        <tr class="bg-slate-100/50 dark:bg-slate-900/30 text-slate-400 text-xs uppercase font-semibold border-b border-slate-200 dark:border-slate-800">
+                            <th class="px-6 py-3.5 data-i18n" data-en="Course Title" data-ar="اسم المساق">اسم المساق</th>
+                            <th class="px-6 py-3.5 data-i18n" data-en="Credit Hours" data-ar="الساعات المعتمدة">الساعات المعتمدة</th>
+                            <th class="px-6 py-3.5 data-i18n" data-en="Numeric Mark" data-ar="الدرجة">الدرجة</th>
+                            <th class="px-6 py-3.5 data-i18n" data-en="Total Max" data-ar="الدرجة القصوى">الدرجة القصوى</th>
+                            <th class="px-6 py-3.5 data-i18n" data-en="Percentage" data-ar="النسبة">النسبة</th>
+                            <th class="px-6 py-3.5 data-i18n" data-en="Letter Grade" data-ar="الرمز">الرمز</th>
+                            <th class="px-6 py-3.5 data-i18n" data-en="Status" data-ar="الحالة">الحالة</th>
+                            <th class="px-6 py-3.5 text-center no-print data-i18n" data-en="Actions" data-ar="إجراءات">إجراءات</th>
+                        </tr>
+                    </thead>
+                    <tbody id="courseTableBody" class="divide-y divide-slate-200/40 dark:divide-slate-800/40 text-sm"></tbody>
+                </table>
+            </div>
+            <div id="emptyState" class="p-12 text-center flex flex-col items-center justify-center space-y-3">
+                <div class="w-16 h-16 rounded-2xl bg-slate-200/50 dark:bg-slate-800/50 flex items-center justify-center text-slate-400 text-2xl"><i class="fas fa-folder-open"></i></div>
+                <div>
+                    <p class="font-semibold text-slate-500 dark:text-slate-400 data-i18n" data-en="No courses registered yet" data-ar="لم يتم إضافة مساقات بعد"></p>
+                    <p class="text-xs text-slate-400 max-w-xs mx-auto mt-1 data-i18n" data-en="Add your subjects to populate your automatic dashboard metrics instantly." data-ar="أضف موادك الدراسية لبناء لوحة التحكم التفاعلية والتحليلات فوراً."></p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // --- إعدادات وتفعيل الـ FIREBASE بمشروعك الحقيقي ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyD0eKKzJe4c1gypnSi1RLj80JlwS1f_8KU",
+            authDomain: "mnu-calc.firebaseapp.com",
+            projectId: "mnu-calc",
+            storageBucket: "mnu-calc.firebasestorage.app",
+            messagingSenderId: "794523319603",
+            appId: "1:794523319603:web:74c4d1b18c9a81a9f49246",
+            measurementId: "G-5MJKRRLVD7"
+        };
+        
+        // التحقق من الإعداد والتأكيد التلقائي
+        const isFirebaseConfigured = firebaseConfig.apiKey !== "YOUR_API_KEY";
+        if (isFirebaseConfigured) {
+            firebase.initializeApp(firebaseConfig);
+        }
+
+        const db = isFirebaseConfigured ? firebase.firestore() : null;
+        const auth = isFirebaseConfigured ? firebase.auth() : null;
+
+        let courses = [];
+        let currentLang = localStorage.getItem('eduMetrics_lang') || 'ar';
+        let performanceChartInstance = null;
+        let isSignUpMode = false;
+        let currentUserRef = null;
+        let confirmationResultRef = null;
+
+        // عناصر واجهة المستخدم
+        const authScreen = document.getElementById('authScreen');
+        const emailForm = document.getElementById('emailForm');
+        const phoneForm = document.getElementById('phoneForm');
+        const tabEmail = document.getElementById('tabEmail');
+        const tabPhone = document.getElementById('tabPhone');
+        const authTitle = document.getElementById('authTitle');
+        const authSubtitle = document.getElementById('authSubtitle');
+        
+        const authEmail = document.getElementById('authEmail');
+        const authPassword = document.getElementById('authPassword');
+        const authSubmitBtn = document.getElementById('authSubmitBtn');
+        const toggleAuthMode = document.getElementById('toggleAuthMode');
+        
+        const authPhone = document.getElementById('authPhone');
+        const verificationCode = document.getElementById('verificationCode');
+        const phoneInputContainer = document.getElementById('phoneInputContainer');
+        const verificationCodeContainer = document.getElementById('verificationCodeContainer');
+        const phoneSubmitBtn = document.getElementById('phoneSubmitBtn');
+        
+        const googleAuthBtn = document.getElementById('googleAuthBtn');
+        const userInfo = document.getElementById('userInfo');
+        const userEmailBadge = document.getElementById('userEmailBadge');
+        const logoutBtn = document.getElementById('logoutBtn');
+        const appMainContent = document.getElementById('appMainContent');
+
+        window.addEventListener('DOMContentLoaded', () => {
+            setTimeout(() => {
+                const splash = document.getElementById('splashScreen');
+                splash.classList.add('opacity-0', 'pointer-events-none');
+                document.body.classList.remove('overflow-hidden');
+                
+                initAuthSystem();
+            }, 2200);
+        });
+
+        function initAuthSystem() {
+            if (!isFirebaseConfigured) {
+                courses = JSON.parse(localStorage.getItem('eduMetrics_courses')) || [];
+                authScreen.classList.add('hidden');
+                appMainContent.classList.remove('opacity-0');
+                renderApp();
+                return;
+            }
+
+            window.recaptchaVerifier = new firebase.auth.RecaptchaVerifier('recaptcha-container', {
+                'size': 'invisible'
+            });
+
+            auth.onAuthStateChanged(user => {
+                if (user) {
+                    currentUserRef = user;
+                    userEmailBadge.innerText = user.email || user.phoneNumber || "مستخدم جوجل";
+                    userInfo.classList.remove('hidden');
+                    authScreen.classList.add('hidden');
+                    appMainContent.classList.remove('opacity-0');
+                    
+                    db.collection('users').doc(user.uid).get().then(doc => {
+                        courses = doc.exists ? (doc.data().courses || []) : [];
+                        renderApp();
+                    });
+                } else {
+                    currentUserRef = null;
+                    userInfo.classList.add('hidden');
+                    appMainContent.classList.add('opacity-0');
+                    authScreen.classList.remove('hidden');
+                }
+            });
+        }
+
+        tabEmail.addEventListener('click', () => {
+            tabEmail.className = "py-2 rounded-lg bg-white dark:bg-slate-800 shadow-sm text-indigo-500";
+            tabPhone.className = "py-2 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200";
+            emailForm.classList.remove('hidden');
+            phoneForm.classList.add('hidden');
+        });
+
+        tabPhone.addEventListener('click', () => {
+            tabPhone.className = "py-2 rounded-lg bg-white dark:bg-slate-800 shadow-sm text-indigo-500";
+            tabEmail.className = "py-2 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200";
+            phoneForm.classList.remove('hidden');
+            emailForm.classList.add('hidden');
+        });
+
+        toggleAuthMode.addEventListener('click', () => {
+            isSignUpMode = !isSignUpMode;
+            if(isSignUpMode) {
+                authTitle.innerText = "إنشاء حساب جديد";
+                authSubmitBtn.innerText = "تسجيل الحساب";
+                toggleAuthMode.innerText = "لديك حساب بالفعل؟ سجل دخولك";
+            } else {
+                authTitle.innerText = "تسجيل الدخول";
+                authSubmitBtn.innerText = "دخول";
+                toggleAuthMode.innerText = "ليس لديك حساب؟ إنشاء حساب جديد";
+            }
+        });
+
+        emailForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const email = authEmail.value.trim();
+            const password = authPassword.value;
+
+            if (isSignUpMode) {
+                auth.createUserWithEmailAndPassword(email, password).catch(err => alert(err.message));
+            } else {
+                auth.signInWithEmailAndPassword(email, password).catch(err => alert(err.message));
+            }
+        });
+
+        googleAuthBtn.addEventListener('click', () => {
+            if (!isFirebaseConfigured) return;
+            const provider = new firebase.auth.GoogleAuthProvider();
+         auth.signInWithRedirect(provider).catch(err => alert("خطأ أثناء تسجيل دخول جوجل: " + err.message));
+        });
+
+        phoneForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (!isFirebaseConfigured) return;
+
+            if (!confirmationResultRef) {
+                const phoneNumber = authPhone.value.trim();
+                const appVerifier = window.recaptchaVerifier;
+
+                auth.signInWithPhoneNumber(phoneNumber, appVerifier)
+                    .then((confirmationResult) => {
+                        confirmationResultRef = confirmationResult;
+                        phoneInputContainer.classList.add('hidden');
+                        verificationCodeContainer.classList.remove('hidden');
+                        phoneSubmitBtn.innerText = "تأكيد الرمز والدخول";
+                    }).catch(err => alert("خطأ في إرسال الرمز: " + err.message));
+            } else {
+                const code = verificationCode.value.trim();
+                confirmationResultRef.confirm(code)
+                    .then(() => {
+                        confirmationResultRef = null;
+                    }).catch(err => alert("الرمز غير صحيح: " + err.message));
+            }
+        });
+
+        logoutBtn.addEventListener('click', () => { auth.signOut(); });
+
+        function syncDataToCloud() {
+            if (isFirebaseConfigured && currentUserRef) {
+                db.collection('users').doc(currentUserRef.uid).set({ courses: courses })
+                  .catch(err => console.error("خطأ أثناء المزامنة السحابية:", err));
+            } else {
+                localStorage.setItem('eduMetrics_courses', JSON.stringify(courses));
+            }
+        }
+
+        const translations = {
+            en: {
+                langText: "العربية",
+                level1: "Level 1", level2: "Level 2", level3: "Level 3", level4: "Level 4", graduated: "Graduated 🎉",
+                pass: "Pass", fail: "Fail", courseCount: " Courses", gpaPoints: "Points", chartLabel: "Marks Map",
+                scoreMaxLabel: "(Out of {max})"
+            },
+            ar: {
+                langText: "English",
+                level1: "المستوى 1", level2: "المستوى 2", level3: "المستوى 3", level4: "المستوى 4", graduated: "متخرج 🎉",
+                pass: "ناجح", fail: "راسب", courseCount: " مواد", gpaPoints: "النقاط", chartLabel: "مخطط الدرجات",
+                scoreMaxLabel: "(من {max})"
+            }
+        };
+
+        const elements = {
+            html: document.documentElement, langToggle: document.getElementById('langToggle'),
+            langText: document.getElementById('langText'), themeToggle: document.getElementById('themeToggle'),
+            courseForm: document.getElementById('courseForm'), courseIndex: document.getElementById('courseIndex'),
+            courseName: document.getElementById('courseName'), creditHours: document.getElementById('creditHours'),
+            courseScore: document.getElementById('courseScore'), scoreMaxLabel: document.getElementById('scoreMaxLabel'),
+            submitBtn: document.getElementById('submitBtn'), cancelEditBtn: document.getElementById('cancelEditBtn'),
+            courseTableBody: document.getElementById('courseTableBody'), emptyState: document.getElementById('emptyState'),
+            tableCountBadge: document.getElementById('tableCountBadge'), gpaVal: document.getElementById('gpaVal'),
+            gpaProgressCircle: document.getElementById('gpaProgressCircle'), totalPercent: document.getElementById('totalPercent'),
+            totalGrade: document.getElementById('totalGrade'), levelBadge: document.getElementById('levelBadge'),
+            regHours: document.getElementById('regHours'), earnedHours: document.getElementById('earnedHours'),
+            obtMarks: document.getElementById('obtMarks'), maxMarks: document.getElementById('maxMarks'),
+            gradProgressText: document.getElementById('gradProgressText'), gradProgressBar: document.getElementById('gradProgressBar'),
+            academicWarning: document.getElementById('academicWarning'), exportPdfBtn: document.getElementById('exportPdfBtn')
+        };
+
+        function initializeParticles() {
+            const container = document.getElementById('particle-container');
+            container.innerHTML = '';
+            const count = window.innerWidth < 768 ? 8 : 20;
+            for(let i = 0; i < count; i++) {
+                const p = document.createElement('div');
+                p.className = 'particle';
+                p.style.width = p.style.height = `${Math.random() * 60 + 20}px`;
+                p.style.left = `${Math.random() * 100}%`;
+                p.style.animationDelay = `${Math.random() * 15}s`;
+                p.style.animationDuration = `${Math.random() * 15 + 15}s`;
+                container.appendChild(p);
+            }
+        }
+
+        function initTheme() {
+            const savedTheme = localStorage.getItem('eduMetrics_theme') || 'dark';
+            if (savedTheme === 'dark') elements.html.classList.add('dark');
+            else elements.html.classList.remove('dark');
+        }
+
+        elements.themeToggle.addEventListener('click', () => {
+            elements.html.classList.toggle('dark');
+            localStorage.setItem('eduMetrics_theme', elements.html.classList.contains('dark') ? 'dark' : 'light');
+            updateChartTheme();
+        });
+
+        function updateScoreConstraints() {
+            const hours = parseInt(elements.creditHours.value) || 1;
+            const maxScore = hours * 100;
+            elements.courseScore.max = maxScore;
+            const labelTemplate = translations[currentLang].scoreMaxLabel;
+            elements.scoreMaxLabel.innerText = labelTemplate.replace('{max}', maxScore);
+            if (parseFloat(elements.courseScore.value) > maxScore) { elements.courseScore.value = maxScore; }
+        }
+
+        elements.creditHours.addEventListener('input', updateScoreConstraints);
+
+        function setLanguage(lang) {
+            currentLang = lang;
+            localStorage.setItem('eduMetrics_lang', lang);
+            elements.html.dir = lang === 'ar' ? 'rtl' : 'ltr';
+            elements.html.lang = lang;
+            elements.langText.innerText = translations[lang].langText;
+            document.querySelectorAll('.data-i18n').forEach(el => {
+                const text = el.getAttribute(`data-${lang}`);
+                if (text) el.innerText = text;
+            });
+            elements.courseName.placeholder = lang === 'ar' ? 'مثال: رياضيات 1' : 'e.g. Calculus I';
+            updateScoreConstraints();
+            renderApp();
+        }
+
+        elements.langToggle.addEventListener('click', () => { setLanguage(currentLang === 'en' ? 'ar' : 'en'); });
+
+        const gradingScale = [
+            { min: 90, max: 100, letterEn: 'A+', letterAr: 'أ+', gpa: 4.0, color: '#22c55e' },
+            { min: 85, max: 90, letterEn: 'A', letterAr: 'أ', gpa: 3.75, color: '#4ade80' },
+            { min: 80, max: 85, letterEn: 'B+', letterAr: 'ب+', gpa: 3.5, color: '#a3e635' },
+            { min: 75, max: 80, letterEn: 'B', letterAr: 'ب', gpa: 3.0, color: '#facc15' },
+            { min: 70, max: 75, letterEn: 'C+', letterAr: 'ج+', gpa: 2.5, color: '#f89b1c' },
+            { min: 65, max: 70, letterEn: 'C', letterAr: 'ج', gpa: 2.0, color: '#f97316' },
+            { min: 60, max: 65, letterEn: 'D', letterAr: 'د', gpa: 1.0, color: '#fb923c' },
+            { min: 0, max: 60, letterEn: 'F', letterAr: 'راسب', gpa: 0.0, color: '#ef4444' }
+        ];
+
+        function evaluationMetrics(percentage) {
+            return gradingScale.find(scale => percentage >= scale.min && percentage < scale.max) || 
+                   (percentage >= 100 ? gradingScale[0] : gradingScale[gradingScale.length - 1]);
+        }
+
+        function calculateMetrics() {
+            let totalCreditsRegistered = 0, totalCreditsEarned = 0, totalMarksObtained = 0, totalPossibleMaxMarks = 0, totalWeightedGpaPoints = 0;
+            courses.forEach(c => {
+                const maxForThisCourse = c.credits * 100;
+                const percentage = (c.score / maxForThisCourse) * 100;
+                const gradeInfo = evaluationMetrics(percentage);
+                totalCreditsRegistered += c.credits;
+                totalPossibleMaxMarks += maxForThisCourse;
+                totalMarksObtained += c.score;
+                if(percentage >= 60) { totalCreditsEarned += c.credits; }
+                totalWeightedGpaPoints += (gradeInfo.gpa * c.credits);
+            });
+            const overallGpa = totalCreditsRegistered > 0 ? (totalWeightedGpaPoints / totalCreditsRegistered) : 0.00;
+            const overallPercentage = totalPossibleMaxMarks > 0 ? (totalMarksObtained / totalPossibleMaxMarks) * 100 : 0;
+            const overallGradeData = evaluationMetrics(overallPercentage);
+
+            let currentLevel = translations[currentLang].level1;
+            if(totalCreditsEarned >= 34 && totalCreditsEarned <= 67) currentLevel = translations[currentLang].level2;
+            else if(totalCreditsEarned >= 68 && totalCreditsEarned <= 101) currentLevel = translations[currentLang].level3;
+            else if(totalCreditsEarned >= 102 && totalCreditsEarned <= 136) currentLevel = translations[currentLang].level4;
+            else if(totalCreditsEarned > 136) currentLevel = translations[currentLang].graduated;
+
+            return {
+                overallGpa: overallGpa.toFixed(2), overallPercentage: Math.round(overallPercentage),
+                letterGrade: currentLang === 'ar' ? overallGradeData.letterAr : overallGradeData.letterEn,
+                colorCode: overallGradeData.color, totalCreditsRegistered, totalCreditsEarned,
+                totalMarksObtained: Math.round(totalMarksObtained), totalPossibleMaxMarks, currentLevel
+            };
+        }
+
+        function renderApp() {
+            const metrics = calculateMetrics();
+            elements.tableCountBadge.innerText = `${courses.length} ${translations[currentLang].courseCount}`;
+            elements.gpaVal.innerText = metrics.overallGpa;
+            elements.totalPercent.innerText = `${metrics.overallPercentage}%`;
+            elements.totalGrade.innerText = metrics.letterGrade;
+            elements.regHours.innerText = metrics.totalCreditsRegistered;
+            elements.earnedHours.innerText = metrics.totalCreditsEarned;
+            elements.obtMarks.innerText = metrics.totalMarksObtained;
+            elements.maxMarks.innerText = metrics.totalPossibleMaxMarks;
+            elements.levelBadge.innerText = metrics.currentLevel;
+            elements.gradProgressText.innerText = metrics.totalCreditsEarned;
+            
+            const offset = 283 - (283 * (metrics.overallGpa / 4.0));
+            elements.gpaProgressCircle.style.strokeDashoffset = offset;
+            elements.gpaProgressCircle.style.stroke = metrics.colorCode;
+            elements.gradProgressBar.style.width = `${Math.min((metrics.totalCreditsEarned / 136) * 100, 100)}%`;
+
+            if(courses.length > 0 && metrics.overallPercentage < 60) {
+                elements.academicWarning.classList.remove('hidden');
+                setTimeout(() => elements.academicWarning.classList.remove('scale-95', 'opacity-0'), 10);
+            } else {
+                elements.academicWarning.classList.add('scale-95', 'opacity-0');
+                setTimeout(() => elements.academicWarning.classList.add('hidden'), 500);
+            }
+
+            elements.courseTableBody.innerHTML = '';
+            if(courses.length === 0) {
+                elements.emptyState.classList.remove('hidden');
+            } else {
+                elements.emptyState.classList.add('hidden');
+                courses.forEach((c, index) => {
+                    const maxForThisCourse = c.credits * 100;
+                    const percentage = (c.score / maxForThisCourse) * 100;
+                    const info = evaluationMetrics(percentage);
+                    const isPass = percentage >= 60;
+                    const tr = document.createElement('tr');
+                    tr.className = 'hover:bg-slate-100/40 dark:hover:bg-slate-900/40 transition-colors border-b border-slate-200/40 dark:border-slate-800/40';
+                    tr.innerHTML = `
+                        <td class="px-6 py-4 font-medium max-w-[180px] truncate">${c.name || (currentLang === 'ar' ? `مادة #${index+1}` : `Subject #${index+1}`)}</td>
+                        <td class="px-6 py-4">${c.credits}</td>
+                        <td class="px-6 py-4">${c.score}</td>
+                        <td class="px-6 py-4">${maxForThisCourse}</td>
+                        <td class="px-6 py-4">${Math.round(percentage)}%</td>
+                        <td class="px-6 py-4"><span class="px-2.5 py-1 rounded-md text-xs font-bold" style="background-color: ${info.color}20; color: ${info.color}">${currentLang === 'ar' ? info.letterAr : info.letterEn}</span></td>
+                        <td class="px-6 py-4"><span class="flex items-center gap-1 text-xs ${isPass ? 'text-green-500' : 'text-red-500'} font-semibold"><i class="fas ${isPass ? 'fa-check-circle' : 'fa-times-circle'}"></i> ${isPass ? translations[currentLang].pass : translations[currentLang].fail}</span></td>
+                        <td class="px-6 py-4 text-center space-x-2 space-x-reverse no-print">
+                            <button onclick="editCourse(${index})" class="text-indigo-500 hover:text-indigo-600 p-1"><i class="fas fa-edit"></i></button>
+                            <button onclick="deleteCourse(${index})" class="text-red-500 hover:text-red-600 p-1"><i class="fas fa-trash"></i></button>
+                        </td>
+                    `;
+                    elements.courseTableBody.appendChild(tr);
+                });
+            }
+            renderChart(metrics);
+        }
+
+        elements.courseForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const idx = elements.courseIndex.value;
+            const newCourse = {
+                name: elements.courseName.value.trim(),
+                credits: parseInt(elements.creditHours.value),
+                score: parseFloat(elements.courseScore.value)
+            };
+            const maxAllowed = newCourse.credits * 100;
+            if(newCourse.score > maxAllowed) newCourse.score = maxAllowed;
+
+            if(idx !== "") { courses[idx] = newCourse; } 
+            else {
+                courses.push(newCourse);
+                if ((newCourse.score / maxAllowed) * 100 >= 90) confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+            }
+            resetForm();
+            syncDataToCloud();
+            renderApp();
+        });
+
+        window.editCourse = function(index) {
+            const c = courses[index];
+            elements.courseIndex.value = index;
+            elements.courseName.value = c.name;
+            elements.creditHours.value = c.credits;
+            updateScoreConstraints();
+            elements.courseScore.value = c.score;
+            elements.submitBtn.innerHTML = `<i class="fas fa-save"></i> ${currentLang === 'ar' ? 'تحديث' : 'Update Course'}`;
+            elements.cancelEditBtn.classList.remove('hidden');
+        };
+
+        window.deleteCourse = function(index) {
+            courses.splice(index, 1);
+            syncDataToCloud();
+            renderApp();
+        };
+
+        function resetForm() {
+            elements.courseForm.reset();
+            elements.courseIndex.value = "";
+            elements.creditHours.value = "3";
+            updateScoreConstraints();
+            elements.submitBtn.innerHTML = `<i class="fas fa-plus"></i> ${currentLang === 'ar' ? 'حفظ المساق' : 'Save Course'}`;
+            elements.cancelEditBtn.classList.add('hidden');
+        }
+        elements.cancelEditBtn.addEventListener('click', resetForm);
+
+        function renderChart(metrics) {
+            const ctx = document.getElementById('performanceChart').getContext('2d');
+            const isDark = elements.html.classList.contains('dark');
+            if(performanceChartInstance) performanceChartInstance.destroy();
+            if (courses.length === 0) return;
+
+            performanceChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: courses.map((c, i) => c.name || (currentLang === 'ar' ? `مساق ${i+1}` : `Course ${i+1}`)),
+                    datasets: [{
+                        label: translations[currentLang].chartLabel,
+                        data: courses.map(c => Math.round((c.score / (c.credits * 100)) * 100)),
+                        backgroundColor: courses.map(c => evaluationMetrics((c.score / (c.credits * 100)) * 100).color + '30'),
+                        borderColor: courses.map(c => evaluationMetrics((c.score / (c.credits * 100)) * 100).color),
+                        borderWidth: 2, borderRadius: 8, barThickness: 24
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { min: 0, max: 100, grid: { color: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)' }, ticks: { color: isDark ? '#94a3b8' : '#64748b' } },
+                        x: { grid: { display: false }, ticks: { color: isDark ? '#94a3b8' : '#64748b' } }
+                    }
+                }
+            });
+        }
+
+        function updateChartTheme() {
+            if(performanceChartInstance) {
+                const isDark = elements.html.classList.contains('dark');
+                performanceChartInstance.options.scales.y.grid.color = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)';
+                performanceChartInstance.options.scales.y.ticks.color = isDark ? '#94a3b8' : '#64748b';
+                performanceChartInstance.options.scales.x.ticks.color = isDark ? '#94a3b8' : '#64748b';
+                performanceChartInstance.update();
+            }
+        }
+
+        elements.exportPdfBtn.addEventListener('click', () => {
+            const target = document.body;
+            const options = {
+                margin: [10, 10, 10, 10], filename: `GPA_Report_${new Date().toISOString().slice(0,10)}.pdf`,
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2, useCORS: true, backgroundColor: elements.html.classList.contains('dark') ? '#020617' : '#f8fafc' },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            };
+            document.querySelectorAll('.no-print').forEach(el => el.style.visibility = 'hidden');
+            html2pdf().set(options).from(target).save().then(() => { document.querySelectorAll('.no-print').forEach(el => el.style.visibility = 'visible'); });
+        });
+
+        initTheme();
+        initializeParticles();
+        window.addEventListener('resize', initializeParticles);
+    </script>
+</body>
+</html>
